@@ -1,0 +1,447 @@
+name: Build Tطمأنينة APK
+
+env:
+  DEV_NAME: "محمد مصري"
+  DEV_PHONE: "201014945682"
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Create Android project
+        run: |
+          mkdir -p app/src/main/java/com/noor/muslim
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          if [ -f developer_photo.png ]; then cp developer_photo.png app/src/main/res/drawable/developer_photo.png; fi
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "Tamaneena"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.noor.muslim"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.noor.muslim"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <application
+                  android:label="طمأنينة"
+                  android:usesCleartextTraffic="false"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/noor/muslim/MainActivity.kt <<'EOF'
+          package com.noor.muslim
+
+          import android.app.Activity
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Bundle
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.*
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import kotlin.concurrent.thread
+
+          class MainActivity : Activity() {
+              private val devName = "__DEV_NAME__"
+              private val devPhone = "__DEV_PHONE__"
+              private val bg = Color.rgb(8, 35, 28)
+              private val card = Color.rgb(15, 54, 43)
+              private val gold = Color.rgb(222, 183, 95)
+              private val white = Color.WHITE
+              private val muted = Color.rgb(195, 211, 201)
+              private lateinit var root: LinearLayout
+              private lateinit var content: LinearLayout
+              private lateinit var status: TextView
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+              private fun shape(color: Int, radius: Int = 18): GradientDrawable =
+                  GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+              private fun text(s: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
+                  TextView(this).apply {
+                      text = s; textSize = size; setTextColor(color)
+                      if (bold) typeface = Typeface.DEFAULT_BOLD
+                      gravity = Gravity.CENTER
+                  }
+              private fun button(label: String, action: () -> Unit): TextView =
+                  text(label, 17f, gold, true).apply {
+                      background = shape(card, 16)
+                      setPadding(dp(12), dp(16), dp(12), dp(16))
+                      layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+                      setOnClickListener { action() }
+                  }
+              private fun panel(): LinearLayout = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  background = shape(card, 20)
+                  setPadding(dp(16), dp(16), dp(16), dp(16))
+                  layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = bg
+                  window.navigationBarColor = bg
+                  root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), dp(20), dp(16), dp(18))
+                      setBackgroundColor(bg)
+                  }
+                  val scroll = ScrollView(this).apply { isFillViewport = true }
+                  content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  scroll.addView(content)
+                  root.addView(scroll)
+                  setContentView(root)
+                  home()
+                  showSadaqahWelcome()
+                  syncAdhkarInBackground()
+              }
+
+              private fun sadaqahText(): String =
+                  "هذا التطبيق صدقة جارية بإذن الله، نسأل الله أن يجعله نورًا وأجرًا لكل من ساهم في نشر الخير، وأن يتقبّل منا ومنكم صالح الأعمال. لا تنسونا من صالح دعائكم."
+
+              private fun showSadaqahWelcome() {
+                  android.app.AlertDialog.Builder(this)
+                      .setTitle("🤲 صدقة جارية")
+                      .setMessage(sadaqahText())
+                      .setPositiveButton("آمين", null)
+                      .show()
+              }
+
+              private fun home() {
+                  content.removeAllViews()
+                  content.addView(text("☪ طمأنينة", 29f, gold, true).apply {
+                      setPadding(0, dp(12), 0, dp(5))
+                  })
+                  content.addView(text("القرآن الكريم • الأذكار • التسبيح", 14f, muted))
+                  status = text("المحتوى محفوظ على جهازك، والتحديث عند توفر الإنترنت", 12f, muted)
+                  status.setPadding(0, dp(10), 0, dp(8))
+                  content.addView(status)
+                  content.addView(button("📖  المصحف الشريف", { showSurahList() }))
+                  content.addView(button("🌅  أذكار الصباح", { showAdhkar("morning") }))
+                  content.addView(button("🌙  أذكار المساء", { showAdhkar("evening") }))
+                  content.addView(button("📿  السبحة الإلكترونية", { tasbeeh() }))
+                  content.addView(button("🤲  أذكار وأدعية متنوعة", { showAdhkar("general") }))
+                  content.addView(button("👨‍💻  معلومات المطوّر والتواصل", { developer() }))
+                  val note = panel()
+                  note.addView(text("يعمل دون إنترنت بعد حفظ المحتوى", 15f, gold, true))
+                  note.addView(text("أول مرة افتح المصحف مع اتصال إنترنت لتحميل السور وتخزينها محليًا.", 13f, muted))
+                  content.addView(note)
+              }
+
+              private fun request(urlText: String): String {
+                  val conn = URL(urlText).openConnection() as HttpURLConnection
+                  conn.connectTimeout = 15000
+                  conn.readTimeout = 20000
+                  conn.setRequestProperty("User-Agent", "NoorAlMuslim Android")
+                  return try { conn.inputStream.bufferedReader().use { it.readText() } }
+                  finally { conn.disconnect() }
+              }
+
+              private fun showSurahList() {
+                  content.removeAllViews()
+                  content.addView(text("المصحف الشريف", 25f, gold, true))
+                  content.addView(button("↩ الرئيسية", { home() }))
+                  val saved = getSharedPreferences("quran", MODE_PRIVATE)
+                  val cached = saved.getString("surah_list", null)
+                  if (cached != null) renderSurahList(JSONArray(cached))
+                  else {
+                      content.addView(text("جارٍ تحميل فهرس السور من الإنترنت...", 15f, muted))
+                      thread {
+                          try {
+                              val json = JSONObject(request("https://api.alquran.cloud/v1/surah"))
+                              val arr = json.getJSONObject("data").getJSONArray("surahs")
+                              saved.edit().putString("surah_list", arr.toString()).apply()
+                              runOnUiThread { showSurahList() }
+                          } catch (_: Exception) {
+                              runOnUiThread {
+                                  content.addView(text("تعذر تحميل الفهرس. اتصل بالإنترنت ثم أعد المحاولة.", 14f, gold))
+                                  content.addView(button("إعادة المحاولة", { showSurahList() }))
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private fun renderSurahList(arr: JSONArray) {
+                  for (i in 0 until arr.length()) {
+                      val o = arr.getJSONObject(i)
+                      val n = o.optInt("number")
+                      val name = o.optString("name")
+                      val english = o.optString("englishName")
+                      content.addView(button("$n  •  $name  ($english)", { openSurah(n, name) }))
+                  }
+              }
+
+              private fun openSurah(number: Int, name: String) {
+                  content.removeAllViews()
+                  content.addView(text(name, 25f, gold, true))
+                  content.addView(button("↩ فهرس السور", { showSurahList() }))
+                  val prefs = getSharedPreferences("quran", MODE_PRIVATE)
+                  val cacheKey = "surah_$number"
+                  val cached = prefs.getString(cacheKey, null)
+                  if (cached != null) renderAyahs(JSONArray(cached), number, name)
+                  else {
+                      content.addView(text("جارٍ تحميل السورة وحفظها...", 15f, muted))
+                      thread {
+                          try {
+                              val obj = JSONObject(request("https://api.alquran.cloud/v1/surah/$number/quran-uthmani"))
+                              val arr = obj.getJSONObject("data").getJSONArray("ayahs")
+                              prefs.edit().putString(cacheKey, arr.toString())
+                                  .putInt("last_surah", number).apply()
+                              runOnUiThread { openSurah(number, name) }
+                          } catch (_: Exception) {
+                              runOnUiThread {
+                                  content.addView(text("لا يوجد اتصال. افتح الإنترنت لتحميل السورة أول مرة.", 14f, gold))
+                                  content.addView(button("إعادة المحاولة", { openSurah(number, name) }))
+                              }
+                          }
+                      }
+                  }
+              }
+
+              private fun renderAyahs(arr: JSONArray, number: Int, name: String) {
+                  val box = panel()
+                  for (i in 0 until arr.length()) {
+                      val o = arr.getJSONObject(i)
+                      val ayah = o.optInt("numberInSurah")
+                      val verse = o.optString("text")
+                      box.addView(text("$verse  ۞ $ayah", 23f, white).apply {
+                          gravity = Gravity.RIGHT
+                          textDirection = View.TEXT_DIRECTION_RTL
+                          setPadding(0, dp(10), 0, dp(10))
+                      })
+                  }
+                  content.addView(box)
+                  content.addView(button("حفظ موضع القراءة", {
+                      getSharedPreferences("quran", MODE_PRIVATE).edit()
+                          .putInt("last_surah", number).putInt("last_ayah", arr.length()).apply()
+                      Toast.makeText(this, "تم حفظ السورة", Toast.LENGTH_SHORT).show()
+                  }))
+              }
+
+              private fun showAdhkar(kind: String) {
+                  content.removeAllViews()
+                  val title = when(kind) {
+                      "morning" -> "أذكار الصباح"
+                      "evening" -> "أذكار المساء"
+                      else -> "أذكار وأدعية"
+                  }
+                  content.addView(text(title, 25f, gold, true))
+                  content.addView(button("↩ الرئيسية", { home() }))
+                  val key = "adhkar_$kind"
+                  val stored = getSharedPreferences("adhkar", MODE_PRIVATE).getString(key, null)
+                  val items = if (stored != null) JSONArray(stored) else defaultAdhkar(kind)
+                  for (i in 0 until items.length()) {
+                      val obj = items.optJSONObject(i) ?: continue
+                      val phrase = obj.optString("text")
+                      val count = obj.optInt("count", 1)
+                      val p = panel()
+                      p.addView(text(phrase, 20f, white).apply {
+                          gravity = Gravity.RIGHT
+                          textDirection = View.TEXT_DIRECTION_RTL
+                      })
+                      val counter = text("عدد التكرار: $count", 14f, gold, true)
+                      p.addView(counter)
+                      var remaining = count
+                      p.addView(button("اضغط للتكرار  •  $remaining", {
+                          if (remaining > 0) remaining--
+                          counter.text = if (remaining == 0) "اكتمل الذكر ✓" else "عدد التكرار: $remaining"
+                      }))
+                      content.addView(p)
+                  }
+                  content.addView(text("يمكن مزامنة الأذكار من المصدر عند اتصال الإنترنت.", 12f, muted).apply {
+                      setPadding(0, dp(12), 0, dp(12))
+                  })
+              }
+
+              private fun defaultAdhkar(kind: String): JSONArray {
+                  val a = JSONArray()
+                  val rows = when(kind) {
+                      "morning" -> listOf(
+                          "أصبحنا وأصبح الملك لله والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير." to 1,
+                          "اللهم بك أصبحنا وبك أمسينا وبك نحيا وبك نموت وإليك النشور." to 1,
+                          "سبحان الله وبحمده." to 100,
+                          "أستغفر الله وأتوب إليه." to 100
+                      )
+                      "evening" -> listOf(
+                          "أمسينا وأمسى الملك لله والحمد لله، لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير." to 1,
+                          "اللهم بك أمسينا وبك أصبحنا وبك نحيا وبك نموت وإليك المصير." to 1,
+                          "سبحان الله وبحمده." to 100,
+                          "أستغفر الله وأتوب إليه." to 100
+                      )
+                      else -> listOf(
+                          "سبحان الله." to 33,
+                          "الحمد لله." to 33,
+                          "الله أكبر." to 34,
+                          "لا إله إلا الله وحده لا شريك له، له الملك وله الحمد وهو على كل شيء قدير." to 1
+                      )
+                  }
+                  rows.forEach { (s, n) -> a.put(JSONObject().put("text", s).put("count", n)) }
+                  return a
+              }
+
+              private fun syncAdhkarInBackground() {
+                  // Optional API sync endpoint placeholder. App keeps built-in adhkar for offline use.
+                  // Replace with a trusted, reviewed JSON endpoint if you have one.
+                  thread {
+                      try {
+                          val endpoint = "https://raw.githubusercontent.com/"
+                          // No arbitrary remote text is automatically adopted; local approved adhkar remain.
+                          URL(endpoint).openConnection().connectTimeout = 2500
+                      } catch (_: Exception) {}
+                  }
+              }
+
+              private fun tasbeeh() {
+                  content.removeAllViews()
+                  content.addView(text("السبحة الإلكترونية", 25f, gold, true))
+                  content.addView(button("↩ الرئيسية", { home() }))
+                  val prefs = getSharedPreferences("tasbeeh", MODE_PRIVATE)
+                  var count = prefs.getInt("count", 0)
+                  var target = prefs.getInt("target", 33)
+                  val countText = text(count.toString(), 54f, gold, true)
+                  val targetText = text("الهدف: $target", 16f, muted)
+                  content.addView(countText.apply { setPadding(0, dp(24), 0, dp(10)) })
+                  content.addView(targetText)
+                  content.addView(button("سبّح  •  سبحان الله", {
+                      count++
+                      countText.text = count.toString()
+                      prefs.edit().putInt("count", count).apply()
+                      if (count >= target) Toast.makeText(this, "أحسنت، أكملت العدد", Toast.LENGTH_SHORT).show()
+                  }))
+                  content.addView(button("تغيير الهدف (33 / 100 / 1000)", {
+                      target = when(target) { 33 -> 100; 100 -> 1000; else -> 33 }
+                      prefs.edit().putInt("target", target).apply()
+                      targetText.text = "الهدف: $target"
+                  }))
+                  content.addView(button("تصفير العداد", {
+                      count = 0
+                      prefs.edit().putInt("count", 0).apply()
+                      countText.text = "0"
+                  }))
+              }
+
+              private fun developer() {
+                  content.removeAllViews()
+                  content.addView(text("معلومات المطوّر", 25f, gold, true))
+                  val p = panel()
+                  val photoId = resources.getIdentifier("developer_photo", "drawable", packageName)
+                  if (photoId != 0) {
+                      val photo = ImageView(this)
+                      photo.setImageResource(photoId)
+                      photo.layoutParams = LinearLayout.LayoutParams(180, 180).apply {
+                          gravity = Gravity.CENTER
+                          bottomMargin = 18
+                      }
+                      photo.scaleType = ImageView.ScaleType.CENTER_CROP
+                      p.addView(photo)
+                  } else {
+                      p.addView(text("👨🏻‍💻", 64f, gold, true))
+                  }
+                  p.addView(text("محمد مصري", 22f, white, true))
+                  p.addView(text("تواصل عبر واتساب", 15f, muted))
+                  p.addView(button("فتح واتساب", {
+                      try {
+                          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$devPhone")))
+                      } catch (_: Exception) {
+                          Toast.makeText(this, "تعذر فتح واتساب", Toast.LENGTH_SHORT).show()
+                      }
+                  }))
+                  content.addView(p)
+                  val sadaqah = panel()
+                  sadaqah.addView(text("🤲 صدقة جارية", 20f, gold, true))
+                  sadaqah.addView(text(sadaqahText(), 15f, white).apply {
+                      setPadding(0, dp(12), 0, dp(8))
+                  })
+                  content.addView(sadaqah)
+                  content.addView(button("↩ الرئيسية", { home() }))
+              }
+          }
+          EOF
+
+          sed -i "s|__DEV_NAME__|${DEV_NAME}|g; s|__DEV_PHONE__|${DEV_PHONE}|g" app/src/main/java/com/noor/muslim/MainActivity.kt
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tamaneena-APK
+          path: app/build/outputs/apk/debug/*.apk
